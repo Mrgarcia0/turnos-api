@@ -1,0 +1,58 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TicketStatus {
+  WAITING
+  CALLED
+  SERVED
+  ABSENT
+}
+
+model Business {
+  id           String   @id @default(uuid(7))
+  name         String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  queues Queue[]
+
+  @@map("businesses")
+}
+
+model Queue {
+  id         String   @id @default(uuid(7))
+  businessId String
+  name       String
+  isPaused   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id])
+  tickets  Ticket[]
+
+  @@index([businessId])
+  @@map("queues")
+}
+
+model Ticket {
+  id           String       @id @default(uuid(7))
+  queueId      String
+  number       Int
+  customerName String
+  status       TicketStatus @default(WAITING)
+  takenAt      DateTime     @default(now())
+  calledAt     DateTime?
+  finishedAt   DateTime?
+
+  queue Queue @relation(fields: [queueId], references: [id])
+
+  @@unique([queueId, number])
+  @@index([queueId, status, takenAt])
+  @@map("tickets")
+}
