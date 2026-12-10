@@ -1,9 +1,13 @@
+import 'dotenv/config';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { registerAuthRoutes } from './modules/auth/routes.js';
 
-export function buildApp(): FastifyInstance {
+export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({ logger: true });
 
   app.get('/health', async () => ({ status: 'ok' }));
+
+  await registerAuthRoutes(app);
 
   return app;
 }

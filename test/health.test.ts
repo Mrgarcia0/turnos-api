@@ -5,8 +5,8 @@ import { buildApp } from '../src/app.js';
 describe('GET /health', () => {
   let app: FastifyInstance;
 
-  beforeAll(() => {
-    app = buildApp();
+  beforeAll(async () => {
+    app = await buildApp();
   });
 
   afterAll(async () => {
