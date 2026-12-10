@@ -1,32 +1,97 @@
 import type { FastifyInstance } from 'fastify';
-import { createQueueBodySchema, queueParamsSchema, updateQueueBodySchema } from './schemas.js';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { errorResponseSchema } from '../../lib/error-handler.js';
+import {
+  createQueueBodySchema,
+  queueParamsSchema,
+  queueSchema,
+  queueWithWaitingCountSchema,
+  updateQueueBodySchema,
+} from './schemas.js';
 import { createQueue, listQueues, updateQueue } from './service.js';
 
 export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
+  const routes = app.withTypeProvider<ZodTypeProvider>();
+
   // Every route here requires a valid token; `request.user.businessId` is the
   // authenticated business, so a business can only ever touch its own queues.
+  const security = [{ bearerAuth: [] }];
   const authenticate = { preHandler: app.authenticate };
 
-  app.post('/queues', authenticate, async (request, reply) => {
-    const body = createQueueBodySchema.parse(request.body);
-    const queue = await createQueue(request.user.businessId, body);
+  routes.post(
+    '/queues',
+    {
+      ...authenticate,
+      schema: {
+        operationId: 'createQueue',
+        summary: 'Create a queue',
+        description: 'Creates a queue owned by the authenticated business.',
+        tags: ['queues'],
+        security,
+        body: createQueueBodySchema,
+        response: {
+          201: queueSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const queue = await createQueue(request.user.businessId, request.body);
 
-    return reply.code(201).send(queue);
-  });
+      return reply.code(201).send(queue);
+    },
+  );
 
-  app.get('/queues', authenticate, async (request, reply) => {
-    const queues = await listQueues(request.user.businessId);
+  routes.get(
+    '/queues',
+    {
+      ...authenticate,
+      schema: {
+        operationId: 'listQueues',
+        summary: 'List your queues',
+        description: 'Returns the queues of the authenticated business with their waiting counts.',
+        tags: ['queues'],
+        security,
+        response: {
+          200: queueWithWaitingCountSchema.array(),
+          401: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const queues = await listQueues(request.user.businessId);
 
-    return reply.send(queues);
-  });
+      return reply.send(queues);
+    },
+  );
 
-  app.patch('/queues/:id', authenticate, async (request, reply) => {
-    const params = queueParamsSchema.parse(request.params);
-    const body = updateQueueBodySchema.parse(request.body);
-    // Same response whether the queue is missing or owned by another business:
-    // the service raises QueueNotFoundError in both cases.
-    const queue = await updateQueue(request.user.businessId, params.id, body);
+  routes.patch(
+    '/queues/:id',
+    {
+      ...authenticate,
+      schema: {
+        operationId: 'updateQueue',
+        summary: 'Update a queue',
+        description: 'Renames a queue and/or pauses it. The queue must belong to the business.',
+        tags: ['queues'],
+        security,
+        params: queueParamsSchema,
+        body: updateQueueBodySchema,
+        response: {
+          200: queueSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      // Same response whether the queue is missing or owned by another business:
+      // the service raises QueueNotFoundError in both cases.
+      const queue = await updateQueue(request.user.businessId, request.params.id, request.body);
 
-    return reply.send(queue);
-  });
+      return reply.send(queue);
+    },
+  );
 }

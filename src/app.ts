@@ -2,6 +2,14 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import {
+  jsonSchemaTransform,
+  jsonSchemaTransformObject,
+  serializerCompiler,
+  validatorCompiler,
+} from 'fastify-type-provider-zod';
 import { env } from './config/env.js';
 import { resolveRateLimit, type RateLimitOverride } from './config/rate-limit.js';
 import { registerErrorHandler } from './lib/error-handler.js';
@@ -9,6 +17,11 @@ import { registerAuthRoutes } from './modules/auth/routes.js';
 import { registerQueueRoutes } from './modules/queues/routes.js';
 import { registerTicketRoutes } from './modules/tickets/routes.js';
 import authenticatePlugin from './plugins/authenticate.js';
+
+// Mirrors the version in package.json. Kept as a constant because the build is a
+// plain `tsc` run (no bundler), so importing package.json would need extra
+// compiler flags just to read one string.
+const API_VERSION = '1.0.0';
 
 export type BuildAppOptions = {
   // Lets the tests raise the limits (or lower them to exercise the 429) without
@@ -26,11 +39,31 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const trustProxy = env.TRUST_PROXY as FastifyServerOptions['trustProxy'];
   const app = Fastify({ logger: true, trustProxy });
 
+  // Zod is the single source of truth for validation and serialization: each
+  // route declares its params, body and responses as Zod schemas, and these two
+  // compilers turn them into the validator and serializer Fastify runs. Setting
+  // them on the root instance is what makes the modules' `withTypeProvider`
+  // work, so a bad request is rejected before the handler and a response is
+  // trimmed to exactly the declared fields.
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
   registerErrorHandler(app);
 
-  // Helmet's default Content-Security-Policy is fine for a JSON API, but it will
-  // block Swagger UI once we serve it at /docs: relax or disable the CSP for
-  // that route in the Swagger step.
+  // Helmet's default Content-Security-Policy is right for a JSON API, but
+  // Swagger UI is an HTML page that relies on inline scripts and styles, so the
+  // strict policy would leave it blank. Instead of weakening the policy for the
+  // whole API, we mark only the /docs routes with a route-scoped helmet config;
+  // everything else keeps the strict default. This hook must be added before
+  // helmet's own onRoute hook (below) so the flag is picked up.
+  if (env.DOCS_ENABLED) {
+    app.addHook('onRoute', (routeOptions) => {
+      if (routeOptions.url.startsWith('/docs')) {
+        routeOptions.helmet = { contentSecurityPolicy: false };
+      }
+    });
+  }
+
   await app.register(helmet);
 
   // Only the origins listed in CORS_ORIGIN (comma-separated) may call the API
@@ -44,6 +77,46 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     timeWindow: limits.global.timeWindow,
   });
 
+  // Registered before the routes so its onRoute hook records every one of them
+  // and the JSON Schema produced by the Zod transform ends up in the document.
+  if (env.DOCS_ENABLED) {
+    await app.register(swagger, {
+      openapi: {
+        openapi: '3.0.3',
+        info: {
+          title: 'Turnos API',
+          description:
+            'REST API for small businesses to manage their customer queues. A business registers and creates queues; customers take a ticket without an account and check how many are ahead; the business calls the next customer and marks them served or absent.',
+          version: API_VERSION,
+        },
+        tags: [
+          { name: 'auth', description: 'Register a business, log in and read its profile.' },
+          { name: 'queues', description: 'Create and manage the queues of a business.' },
+          {
+            name: 'tickets',
+            description: 'Take a ticket, check the queue and call or complete a ticket.',
+          },
+        ],
+        components: {
+          securitySchemes: {
+            // Lets you paste a token from /auth/login and call the protected
+            // routes straight from the Swagger UI.
+            bearerAuth: {
+              type: 'http',
+              scheme: 'bearer',
+              bearerFormat: 'JWT',
+              description: 'JWT obtained from POST /auth/login.',
+            },
+          },
+        },
+      },
+      // The Zod transform rewrites each route's Zod schemas into the JSON Schema
+      // @fastify/swagger documents.
+      transform: jsonSchemaTransform,
+      transformObject: jsonSchemaTransformObject,
+    });
+  }
+
   app.get('/health', async () => ({ status: 'ok' }));
 
   // Registered before the modules so `app.authenticate` and the jwt helpers are
@@ -53,6 +126,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerAuthRoutes(app, limits.login);
   await registerQueueRoutes(app);
   await registerTicketRoutes(app, limits.createTicket);
+
+  // Registered last: it reads the document built from the routes above and
+  // serves the interactive UI (plus /docs/json) under /docs.
+  if (env.DOCS_ENABLED) {
+    await app.register(swaggerUi, {
+      routePrefix: '/docs',
+      uiConfig: {
+        docExpansion: 'list',
+        deepLinking: true,
+        // Keeps the token you paste in the "Authorize" dialog across reloads, so
+        // you can log in once and try the protected routes.
+        persistAuthorization: true,
+      },
+    });
+  }
 
   return app;
 }

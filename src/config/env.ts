@@ -63,6 +63,27 @@ function parseTrustProxy(raw: string | undefined, ctx: z.RefinementCtx): false |
   return false;
 }
 
+// Parses DOCS_ENABLED into a boolean: on (default) or off. Anything else is
+// rejected, so a typo cannot silently enable or disable the docs.
+function parseDocsEnabled(raw: string | undefined, ctx: z.RefinementCtx): boolean {
+  const value = raw?.trim();
+
+  if (!value || value === 'true') {
+    return true;
+  }
+
+  if (value === 'false') {
+    return false;
+  }
+
+  ctx.addIssue({
+    code: 'custom',
+    path: ['DOCS_ENABLED'],
+    message: "must be 'true' or 'false'",
+  });
+  return true;
+}
+
 // Single source of truth for configuration. The rest of the code imports `env`
 // instead of reading `process.env`, so a missing or malformed value stops the
 // app at startup with a message naming the offending variable.
@@ -77,6 +98,8 @@ const envSchema = z
     CORS_ORIGIN: z.string().optional(),
     // Trust the X-Forwarded-For header when the API runs behind a proxy.
     TRUST_PROXY: z.string().optional(),
+    // Serve the interactive OpenAPI docs at /docs.
+    DOCS_ENABLED: z.string().optional(),
   })
   .transform((values, ctx) => {
     const rawCorsOrigin = values.CORS_ORIGIN?.trim();
@@ -101,6 +124,7 @@ const envSchema = z
         .map((origin) => origin.trim())
         .filter((origin) => origin.length > 0),
       TRUST_PROXY: parseTrustProxy(values.TRUST_PROXY, ctx),
+      DOCS_ENABLED: parseDocsEnabled(values.DOCS_ENABLED, ctx),
     };
   });
 

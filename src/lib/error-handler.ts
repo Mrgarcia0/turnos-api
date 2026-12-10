@@ -1,5 +1,6 @@
-import type { FastifyError, FastifyInstance } from 'fastify';
-import { ZodError } from 'zod';
+import type { FastifyError, FastifyInstance, FastifySchemaValidationError } from 'fastify';
+import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import { AppError, type ErrorDetail } from './errors.js';
 
 type ErrorBody = {
@@ -10,12 +11,38 @@ type ErrorBody = {
   };
 };
 
-// Every Zod issue becomes a { path, message } pair, so a 400 tells the client
-// exactly which field failed and why.
-function toErrorDetails(error: ZodError): ErrorDetail[] {
-  return error.issues.map((issue) => ({
-    path: issue.path.join('.'),
-    message: issue.message,
+// Shape of every error response. It is exported so each route can both document
+// it and, more importantly, keep its payload limited to exactly these fields.
+export const errorResponseSchema = z.object({
+  error: z.object({
+    code: z
+      .string()
+      .meta({ description: 'Stable, machine-readable error code', examples: ['QUEUE_NOT_FOUND'] }),
+    message: z
+      .string()
+      .meta({ description: 'Human-readable explanation', examples: ['Queue not found'] }),
+    details: z
+      .array(
+        z.object({
+          path: z.string().meta({ description: 'Field that failed', examples: ['email'] }),
+          message: z
+            .string()
+            .meta({ description: 'Reason it failed', examples: ['Invalid email'] }),
+        }),
+      )
+      .optional()
+      .meta({ description: 'Field-level problems; only present on 400 responses' }),
+  }),
+});
+
+// The Zod type provider reports a rejected request as a list of Fastify
+// validation errors; each one names the offending field and the reason. Every
+// entry becomes a { path, message } pair, so a 400 tells the client exactly
+// which field failed and why.
+function toValidationDetails(issues: FastifySchemaValidationError[]): ErrorDetail[] {
+  return issues.map((issue) => ({
+    path: issue.instancePath.replace(/^\//, '').replace(/\//g, '.'),
+    message: issue.message ?? 'Invalid value',
   }));
 }
 
@@ -48,14 +75,14 @@ export function registerErrorHandler(app: FastifyInstance): void {
       return;
     }
 
-    // Any schema.parse() that rejects the input lands here: 400 with the list of
-    // offending fields.
-    if (error instanceof ZodError) {
+    // A request rejected by its route schema: the Zod type provider hands us the
+    // offending fields, so we answer with the shared 400 envelope.
+    if (hasZodFastifySchemaValidationErrors(error)) {
       reply.code(400).send({
         error: {
           code: 'VALIDATION_ERROR',
           message: 'Invalid request',
-          details: toErrorDetails(error),
+          details: toValidationDetails(error.validation),
         },
       });
       return;
