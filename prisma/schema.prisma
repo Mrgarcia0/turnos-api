@@ -27,11 +27,12 @@ model Business {
 }
 
 model Queue {
-  id         String   @id @default(uuid(7))
-  businessId String
-  name       String
-  isPaused   Boolean  @default(false)
-  createdAt  DateTime @default(now())
+  id               String   @id @default(uuid(7))
+  businessId       String
+  name             String
+  isPaused         Boolean  @default(false)
+  lastTicketNumber Int      @default(0)
+  createdAt        DateTime @default(now())
 
   business Business @relation(fields: [businessId], references: [id])
   tickets  Ticket[]

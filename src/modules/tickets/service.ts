@@ -1,12 +1,5 @@
-import { Prisma } from '../../generated/prisma/client.js';
 import { TicketStatus } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
-
-// Picking a number is a read-then-write, so two requests can read the same
-// "last number" and try to insert the same one. The unique index on
-// (queueId, number) rejects the loser, which recomputes and tries again.
-// The cap only exists so the loop can never run forever.
-const MAX_ATTEMPTS = 25;
 
 export class QueueNotFoundError extends Error {
   constructor() {
@@ -36,57 +29,43 @@ export type TicketView = {
   position: number | null;
 };
 
-// Only the (queueId, number) unique index can raise a P2002 on ticket inserts.
-function isNumberConflict(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
-}
-
 export async function createTicket(queueId: string, customerName: string): Promise<TicketCreated> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await prisma.$transaction(async (tx) => {
-        const queue = await tx.queue.findUnique({
-          where: { id: queueId },
-          select: { isPaused: true },
-        });
+  return prisma.$transaction(async (tx) => {
+    const queue = await tx.queue.findUnique({
+      where: { id: queueId },
+      select: { isPaused: true },
+    });
 
-        if (!queue) {
-          throw new QueueNotFoundError();
-        }
-
-        if (queue.isPaused) {
-          throw new QueuePausedError();
-        }
-
-        // Highest number so far for this queue; the first ticket starts at 1.
-        const last = await tx.ticket.findFirst({
-          where: { queueId },
-          orderBy: { number: 'desc' },
-          select: { number: true },
-        });
-
-        const number = (last?.number ?? 0) + 1;
-
-        const ticket = await tx.ticket.create({
-          data: { queueId, number, customerName },
-          select: { id: true, number: true, status: true },
-        });
-
-        // Everyone still WAITING with a lower number was taken before this one.
-        const position = await tx.ticket.count({
-          where: { queueId, status: TicketStatus.WAITING, number: { lt: number } },
-        });
-
-        return { ...ticket, position };
-      });
-    } catch (error) {
-      if (attempt < MAX_ATTEMPTS && isNumberConflict(error)) {
-        continue;
-      }
-
-      throw error;
+    if (!queue) {
+      throw new QueueNotFoundError();
     }
-  }
+
+    if (queue.isPaused) {
+      throw new QueuePausedError();
+    }
+
+    // Atomically reserve the next number for this queue. PostgreSQL takes a row
+    // lock for the duration of the UPDATE, so concurrent requests for the same
+    // queue run one after another and each reads back a distinct value. Queues
+    // are different rows, so they never wait on each other.
+    const { lastTicketNumber: number } = await tx.queue.update({
+      where: { id: queueId },
+      data: { lastTicketNumber: { increment: 1 } },
+      select: { lastTicketNumber: true },
+    });
+
+    const ticket = await tx.ticket.create({
+      data: { queueId, number, customerName },
+      select: { id: true, number: true, status: true },
+    });
+
+    // Everyone still WAITING with a lower number was taken before this one.
+    const position = await tx.ticket.count({
+      where: { queueId, status: TicketStatus.WAITING, number: { lt: number } },
+    });
+
+    return { ...ticket, position };
+  });
 }
 
 export async function getTicketById(ticketId: string): Promise<TicketView | null> {
