@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import {
   MISSING_QUEUE_ID,
   MISSING_TICKET_ID,
+  buildTestApp,
   createQueue,
   registerAndLogin,
   takeTicket,
@@ -22,7 +22,7 @@ describe('tickets module (public)', () => {
   let app: FastifyInstance;
 
   beforeAll(async () => {
-    app = await buildApp();
+    app = await buildTestApp();
   });
 
   afterAll(async () => {

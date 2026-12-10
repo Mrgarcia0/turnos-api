@@ -65,6 +65,15 @@ export function registerErrorHandler(app: FastifyInstance): void {
     // content type, ...) already carry a 4xx status.
     const fastifyError = error as FastifyError;
 
+    // @fastify/rate-limit throws a 429 with its own error shape; translate it
+    // into the shared envelope and a stable RATE_LIMITED code.
+    if (fastifyError.statusCode === 429) {
+      reply.code(429).send({
+        error: { code: 'RATE_LIMITED', message: fastifyError.message },
+      });
+      return;
+    }
+
     if (
       typeof fastifyError.statusCode === 'number' &&
       fastifyError.statusCode >= 400 &&

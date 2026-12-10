@@ -1,4 +1,6 @@
 import type { FastifyInstance } from 'fastify';
+import { buildApp, type BuildAppOptions } from '../src/app.js';
+import type { RateLimitOverride } from '../src/config/rate-limit.js';
 import { prisma } from '../src/lib/prisma.js';
 
 export const VALID_PASSWORD = 'correct-horse-battery';
@@ -6,6 +8,22 @@ export const VALID_PASSWORD = 'correct-horse-battery';
 // Syntactically valid UUIDs that are never present in the database.
 export const MISSING_QUEUE_ID = '01a260f6-cab7-7458-a75a-d82e3e6ff0b0';
 export const MISSING_TICKET_ID = '01a26118-8061-75cc-aaa7-3de1edde9ad0';
+
+// Most tests care about behaviour, not throttling, so they run with limits high
+// enough never to trip. The dedicated 429 test builds the app with the real
+// (low) limits instead.
+const HIGH_RATE_LIMIT: RateLimitOverride = {
+  global: { max: 1_000_000 },
+  createTicket: { max: 1_000_000 },
+  login: { max: 1_000_000 },
+};
+
+export function buildTestApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+  return buildApp({
+    ...options,
+    rateLimit: { ...HIGH_RATE_LIMIT, ...options.rateLimit },
+  });
+}
 
 export type QueueBody = {
   id: string;

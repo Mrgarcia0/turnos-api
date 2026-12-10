@@ -1,14 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
-import { VALID_PASSWORD, decodeJwtPayload, truncateTables } from './helpers.js';
+import { VALID_PASSWORD, buildTestApp, decodeJwtPayload, truncateTables } from './helpers.js';
 
 describe('auth module', () => {
   let app: FastifyInstance;
 
   beforeAll(async () => {
-    app = await buildApp();
+    app = await buildTestApp();
   });
 
   afterAll(async () => {

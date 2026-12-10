@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { DEFAULT_RATE_LIMIT, type RateLimitRule } from '../../config/rate-limit.js';
 import { TicketStatus } from '../../generated/prisma/enums.js';
 import {
   createTicketBodySchema,
@@ -14,16 +15,24 @@ import {
   listQueueTickets,
 } from './service.js';
 
-export async function registerTicketRoutes(app: FastifyInstance): Promise<void> {
+export async function registerTicketRoutes(
+  app: FastifyInstance,
+  createTicketLimit: RateLimitRule = DEFAULT_RATE_LIMIT.createTicket,
+): Promise<void> {
   // Public: a customer takes a number without an account, so there is no
-  // `preHandler` here on purpose.
-  app.post('/queues/:queueId/tickets', async (request, reply) => {
-    const params = queueIdParamsSchema.parse(request.params);
-    const body = createTicketBodySchema.parse(request.body);
-    const ticket = await createTicket(params.queueId, body.customerName);
+  // `preHandler` here on purpose. The tight limit keeps a single IP from
+  // flooding a queue with tickets.
+  app.post(
+    '/queues/:queueId/tickets',
+    { config: { rateLimit: createTicketLimit } },
+    async (request, reply) => {
+      const params = queueIdParamsSchema.parse(request.params);
+      const body = createTicketBodySchema.parse(request.body);
+      const ticket = await createTicket(params.queueId, body.customerName);
 
-    return reply.code(201).send(ticket);
-  });
+      return reply.code(201).send(ticket);
+    },
+  );
 
   app.get('/tickets/:id', async (request, reply) => {
     const params = ticketIdParamsSchema.parse(request.params);

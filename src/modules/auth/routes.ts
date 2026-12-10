@@ -1,9 +1,13 @@
 import type { FastifyInstance } from 'fastify';
+import { DEFAULT_RATE_LIMIT, type RateLimitRule } from '../../config/rate-limit.js';
 import { UnauthorizedError } from '../../lib/errors.js';
 import { loginBodySchema, registerBodySchema } from './schemas.js';
 import { authenticateBusiness, findBusinessById, registerBusiness } from './service.js';
 
-export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
+export async function registerAuthRoutes(
+  app: FastifyInstance,
+  loginLimit: RateLimitRule = DEFAULT_RATE_LIMIT.login,
+): Promise<void> {
   app.post('/auth/register', async (request, reply) => {
     const body = registerBodySchema.parse(request.body);
     const business = await registerBusiness(body);
@@ -11,7 +15,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(201).send(business);
   });
 
-  app.post('/auth/login', async (request, reply) => {
+  // A tight limit here slows down password brute-force attempts.
+  app.post('/auth/login', { config: { rateLimit: loginLimit } }, async (request, reply) => {
     const body = loginBodySchema.parse(request.body);
     const business = await authenticateBusiness(body.email, body.password);
 
