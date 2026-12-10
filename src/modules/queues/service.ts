@@ -1,20 +1,6 @@
 import { TicketStatus } from '../../generated/prisma/enums.js';
-import { AppError } from '../../lib/errors.js';
+import { QueueNotFoundError } from '../../lib/domain-errors.js';
 import { prisma } from '../../lib/prisma.js';
-
-// Owned by the queues module, so both queue and ticket routes reuse the same
-// pair of errors instead of redefining them.
-export class QueueNotFoundError extends AppError {
-  constructor() {
-    super('QUEUE_NOT_FOUND', 404, 'Queue not found');
-  }
-}
-
-export class QueuePausedError extends AppError {
-  constructor() {
-    super('QUEUE_PAUSED', 409, 'Queue is paused');
-  }
-}
 
 export type Queue = {
   id: string;
@@ -74,7 +60,7 @@ export async function updateQueue(
   businessId: string,
   queueId: string,
   input: UpdateQueueInput,
-): Promise<Queue | null> {
+): Promise<Queue> {
   // Filtering by businessId makes "does not exist" and "belongs to someone else"
   // the same case, so we never reveal that a queue exists for another business.
   const { count } = await prisma.queue.updateMany({
@@ -83,10 +69,10 @@ export async function updateQueue(
   });
 
   if (count === 0) {
-    return null;
+    throw new QueueNotFoundError();
   }
 
-  return prisma.queue.findUnique({
+  return prisma.queue.findUniqueOrThrow({
     where: { id: queueId },
     select: queueSelect,
   });

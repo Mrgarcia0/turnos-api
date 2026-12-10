@@ -7,8 +7,6 @@ import {
   ticketIdParamsSchema,
 } from './schemas.js';
 import {
-  QueueNotFoundError,
-  TicketNotFoundError,
   callNextTicket,
   completeTicket,
   createTicket,
@@ -31,10 +29,6 @@ export async function registerTicketRoutes(app: FastifyInstance): Promise<void> 
     const params = ticketIdParamsSchema.parse(request.params);
     const ticket = await getTicketById(params.id);
 
-    if (!ticket) {
-      throw new TicketNotFoundError();
-    }
-
     return reply.send(ticket);
   });
 
@@ -45,16 +39,13 @@ export async function registerTicketRoutes(app: FastifyInstance): Promise<void> 
   app.get('/queues/:queueId/tickets', authenticate, async (request, reply) => {
     const params = queueIdParamsSchema.parse(request.params);
     const query = listTicketsQuerySchema.parse(request.query);
+    // Same 404 whether the queue is missing or owned by another business: the
+    // service raises QueueNotFoundError in both cases.
     const tickets = await listQueueTickets(
       request.user.businessId,
       params.queueId,
       query.status,
     );
-
-    // Same 404 whether the queue is missing or owned by another business.
-    if (!tickets) {
-      throw new QueueNotFoundError();
-    }
 
     return reply.send(tickets);
   });

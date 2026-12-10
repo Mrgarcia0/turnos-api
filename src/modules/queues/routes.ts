@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { createQueueBodySchema, queueParamsSchema, updateQueueBodySchema } from './schemas.js';
-import { QueueNotFoundError, createQueue, listQueues, updateQueue } from './service.js';
+import { createQueue, listQueues, updateQueue } from './service.js';
 
 export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   // Every route here requires a valid token; `request.user.businessId` is the
@@ -23,12 +23,9 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   app.patch('/queues/:id', authenticate, async (request, reply) => {
     const params = queueParamsSchema.parse(request.params);
     const body = updateQueueBodySchema.parse(request.body);
+    // Same response whether the queue is missing or owned by another business:
+    // the service raises QueueNotFoundError in both cases.
     const queue = await updateQueue(request.user.businessId, params.id, body);
-
-    // Same response whether the queue is missing or owned by another business.
-    if (!queue) {
-      throw new QueueNotFoundError();
-    }
 
     return reply.send(queue);
   });

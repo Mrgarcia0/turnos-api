@@ -1,9 +1,7 @@
 import { TicketStatus } from '../../generated/prisma/enums.js';
+import { QueueNotFoundError, QueuePausedError } from '../../lib/domain-errors.js';
 import { AppError } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
-import { QueueNotFoundError, QueuePausedError } from '../queues/service.js';
-
-export { QueueNotFoundError, QueuePausedError };
 
 export type TicketCreated = {
   id: string;
@@ -58,7 +56,7 @@ export async function createTicket(queueId: string, customerName: string): Promi
   });
 }
 
-export async function getTicketById(ticketId: string): Promise<TicketView | null> {
+export async function getTicketById(ticketId: string): Promise<TicketView> {
   const ticket = await prisma.ticket.findUnique({
     where: { id: ticketId },
     select: {
@@ -70,7 +68,7 @@ export async function getTicketById(ticketId: string): Promise<TicketView | null
   });
 
   if (!ticket) {
-    return null;
+    throw new TicketNotFoundError();
   }
 
   const position =
@@ -99,8 +97,8 @@ export class TicketNotFoundError extends AppError {
 }
 
 export class InvalidTicketStateError extends AppError {
-  constructor(message = 'Only a called ticket can be completed') {
-    super('INVALID_TICKET_STATE', 409, message);
+  constructor() {
+    super('INVALID_TICKET_STATE', 409, 'Only a called ticket can be completed');
   }
 }
 
@@ -124,20 +122,20 @@ export type TicketDetail = {
   finishedAt: Date | null;
 };
 
-// Returns null when the queue does not exist or belongs to another business,
-// so the caller can answer 404 without revealing which of the two it was.
+// Throws when the queue does not exist or belongs to another business, so the
+// caller cannot tell the two apart.
 export async function listQueueTickets(
   businessId: string,
   queueId: string,
   status?: TicketStatus,
-): Promise<TicketDetail[] | null> {
+): Promise<TicketDetail[]> {
   const queue = await prisma.queue.findFirst({
     where: { id: queueId, businessId },
     select: { id: true },
   });
 
   if (!queue) {
-    return null;
+    throw new QueueNotFoundError();
   }
 
   return prisma.ticket.findMany({
@@ -206,7 +204,7 @@ export async function completeTicket(
   }
 
   if (ticket.status !== TicketStatus.CALLED) {
-    throw new InvalidTicketStateError('Only a called ticket can be completed');
+    throw new InvalidTicketStateError();
   }
 
   // Conditional on the current status: if another employee transitions it
@@ -218,7 +216,7 @@ export async function completeTicket(
   });
 
   if (count === 0) {
-    throw new InvalidTicketStateError('Only a called ticket can be completed');
+    throw new InvalidTicketStateError();
   }
 
   return prisma.ticket.findUniqueOrThrow({ where: { id: ticketId }, select: ticketSelect });
