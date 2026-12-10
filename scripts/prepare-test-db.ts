@@ -1,27 +1,11 @@
-import 'dotenv/config';
 import { execSync } from 'node:child_process';
 import { Client } from 'pg';
+import { resolveTestDatabase } from '../test/test-db.js';
 
 // Creates the test database (if missing) and applies the Prisma migrations to it.
 // It never touches the development database: it only reads TEST_DATABASE_URL.
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-
-if (!testDatabaseUrl) {
-  throw new Error('TEST_DATABASE_URL is not set. Copy .env.example to .env and fill it in.');
-}
-
-const databaseName = decodeURIComponent(new URL(testDatabaseUrl).pathname.replace(/^\//, ''));
-
-if (!databaseName) {
-  throw new Error(`Could not read a database name from TEST_DATABASE_URL: ${testDatabaseUrl}`);
-}
-
-if (!databaseName.endsWith('_test')) {
-  throw new Error(
-    `Refusing to prepare "${databaseName}": the test database name must end with "_test".`,
-  );
-}
+const { url: testDatabaseUrl, name: databaseName } = resolveTestDatabase();
 
 // PostgreSQL cannot create a database from a connection to itself, so we connect
 // to the always-present "postgres" maintenance database to run CREATE DATABASE.

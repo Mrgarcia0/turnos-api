@@ -2,19 +2,14 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
-
-const VALID_PASSWORD = 'correct-horse-battery';
-
-// A syntactically valid UUID that is not present in the database.
-const MISSING_QUEUE_ID = '01a260f6-cab7-7458-a75a-d82e3e6ff0b0';
-
-type QueueBody = {
-  id: string;
-  name: string;
-  isPaused: boolean;
-  createdAt: string;
-  waitingCount?: number;
-};
+import {
+  MISSING_QUEUE_ID,
+  type QueueBody,
+  bearer,
+  createQueue,
+  registerAndLogin,
+  truncateTables,
+} from './helpers.js';
 
 describe('queues module', () => {
   let app: FastifyInstance;
@@ -29,41 +24,8 @@ describe('queues module', () => {
   });
 
   beforeEach(async () => {
-    await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "businesses", "queues", "tickets" RESTART IDENTITY CASCADE',
-    );
+    await truncateTables();
   });
-
-  async function registerAndLogin(email: string): Promise<string> {
-    await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { name: 'Business', email, password: VALID_PASSWORD },
-    });
-
-    const login = await app.inject({
-      method: 'POST',
-      url: '/auth/login',
-      payload: { email, password: VALID_PASSWORD },
-    });
-
-    return login.json().token;
-  }
-
-  function bearer(token: string): Record<string, string> {
-    return { authorization: `Bearer ${token}` };
-  }
-
-  async function createQueue(token: string, name: string): Promise<QueueBody> {
-    const response = await app.inject({
-      method: 'POST',
-      url: '/queues',
-      headers: bearer(token),
-      payload: { name },
-    });
-
-    return response.json();
-  }
 
   describe('POST /queues', () => {
     it('requires authentication', async () => {
@@ -77,7 +39,7 @@ describe('queues module', () => {
     });
 
     it('creates the queue and returns 201 with the trimmed name', async () => {
-      const token = await registerAndLogin('ana@mail.com');
+      const token = await registerAndLogin(app, 'ana@mail.com');
 
       const response = await app.inject({
         method: 'POST',
@@ -95,7 +57,7 @@ describe('queues module', () => {
     });
 
     it('returns 400 for a missing name', async () => {
-      const token = await registerAndLogin('ana@mail.com');
+      const token = await registerAndLogin(app, 'ana@mail.com');
 
       const response = await app.inject({
         method: 'POST',
@@ -108,7 +70,7 @@ describe('queues module', () => {
     });
 
     it('returns 400 for a whitespace-only name', async () => {
-      const token = await registerAndLogin('ana@mail.com');
+      const token = await registerAndLogin(app, 'ana@mail.com');
 
       const response = await app.inject({
         method: 'POST',
@@ -121,7 +83,7 @@ describe('queues module', () => {
     });
 
     it('returns 400 for a name longer than 50 characters', async () => {
-      const token = await registerAndLogin('ana@mail.com');
+      const token = await registerAndLogin(app, 'ana@mail.com');
 
       const response = await app.inject({
         method: 'POST',
@@ -134,7 +96,7 @@ describe('queues module', () => {
     });
 
     it('accepts a name of exactly 50 characters', async () => {
-      const token = await registerAndLogin('ana@mail.com');
+      const token = await registerAndLogin(app, 'ana@mail.com');
 
       const response = await app.inject({
         method: 'POST',
@@ -155,12 +117,12 @@ describe('queues module', () => {
     });
 
     it('lists only the queues of the authenticated business, with their waiting counts', async () => {
-      const ana = await registerAndLogin('ana@mail.com');
-      const beto = await registerAndLogin('beto@mail.com');
+      const ana = await registerAndLogin(app, 'ana@mail.com');
+      const beto = await registerAndLogin(app, 'beto@mail.com');
 
-      const corte = await createQueue(ana, 'Corte');
-      await createQueue(ana, 'Barba');
-      await createQueue(beto, 'Otro negocio');
+      const corte = await createQueue(app, ana, 'Corte');
+      await createQueue(app, ana, 'Barba');
+      await createQueue(app, beto, 'Otro negocio');
 
       await prisma.ticket.createMany({
         data: [
@@ -198,7 +160,7 @@ describe('queues module', () => {
     });
 
     it('returns 400 when the id is not a UUID', async () => {
-      const token = await registerAndLogin('ana@mail.com');
+      const token = await registerAndLogin(app, 'ana@mail.com');
 
       const response = await app.inject({
         method: 'PATCH',
@@ -211,8 +173,8 @@ describe('queues module', () => {
     });
 
     it('updates name and isPaused', async () => {
-      const token = await registerAndLogin('ana@mail.com');
-      const queue = await createQueue(token, 'Corte');
+      const token = await registerAndLogin(app, 'ana@mail.com');
+      const queue = await createQueue(app, token, 'Corte');
 
       const response = await app.inject({
         method: 'PATCH',
@@ -229,8 +191,8 @@ describe('queues module', () => {
     });
 
     it('returns 400 when the body has no fields to update', async () => {
-      const token = await registerAndLogin('ana@mail.com');
-      const queue = await createQueue(token, 'Corte');
+      const token = await registerAndLogin(app, 'ana@mail.com');
+      const queue = await createQueue(app, token, 'Corte');
 
       const response = await app.inject({
         method: 'PATCH',
@@ -243,7 +205,7 @@ describe('queues module', () => {
     });
 
     it('returns 404 when the queue does not exist', async () => {
-      const token = await registerAndLogin('ana@mail.com');
+      const token = await registerAndLogin(app, 'ana@mail.com');
 
       const response = await app.inject({
         method: 'PATCH',
@@ -256,10 +218,10 @@ describe('queues module', () => {
     });
 
     it('returns 404 and changes nothing when the queue belongs to another business', async () => {
-      const ana = await registerAndLogin('ana@mail.com');
-      const beto = await registerAndLogin('beto@mail.com');
+      const ana = await registerAndLogin(app, 'ana@mail.com');
+      const beto = await registerAndLogin(app, 'beto@mail.com');
 
-      const queue = await createQueue(ana, 'Corte');
+      const queue = await createQueue(app, ana, 'Corte');
 
       const response = await app.inject({
         method: 'PATCH',

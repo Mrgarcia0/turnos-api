@@ -2,12 +2,14 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
-
-const VALID_PASSWORD = 'correct-horse-battery';
-
-// A syntactically valid UUID that is not present in the database.
-const MISSING_QUEUE_ID = '01a260f6-cab7-7458-a75a-d82e3e6ff0b0';
-const MISSING_TICKET_ID = '01a26118-8061-75cc-aaa7-3de1edde9ad0';
+import {
+  MISSING_QUEUE_ID,
+  MISSING_TICKET_ID,
+  createQueue,
+  registerAndLogin,
+  takeTicket,
+  truncateTables,
+} from './helpers.js';
 
 type TicketCreated = {
   id: string;
@@ -29,32 +31,12 @@ describe('tickets module (public)', () => {
   });
 
   beforeEach(async () => {
-    await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "businesses", "queues", "tickets" RESTART IDENTITY CASCADE',
-    );
+    await truncateTables();
   });
 
   async function createBusinessWithQueue(name: string, isPaused = false): Promise<{ id: string }> {
-    await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { name: 'Business', email: 'owner@mail.com', password: VALID_PASSWORD },
-    });
-
-    const login = await app.inject({
-      method: 'POST',
-      url: '/auth/login',
-      payload: { email: 'owner@mail.com', password: VALID_PASSWORD },
-    });
-
-    const queueResponse = await app.inject({
-      method: 'POST',
-      url: '/queues',
-      headers: { authorization: `Bearer ${login.json().token}` },
-      payload: { name },
-    });
-
-    const queue = queueResponse.json();
+    const token = await registerAndLogin(app, 'owner@mail.com');
+    const queue = await createQueue(app, token, name);
 
     if (isPaused) {
       await prisma.queue.update({ where: { id: queue.id }, data: { isPaused: true } });
@@ -63,21 +45,13 @@ describe('tickets module (public)', () => {
     return queue;
   }
 
-  function takeTicket(queueId: string, customerName: string) {
-    return app.inject({
-      method: 'POST',
-      url: `/queues/${queueId}/tickets`,
-      payload: { customerName },
-    });
-  }
-
   describe('POST /queues/:queueId/tickets', () => {
     it('assigns consecutive numbers and tells each customer how many are ahead', async () => {
       const queue = await createBusinessWithQueue('Corte');
 
-      const first = await takeTicket(queue.id, 'Ana');
-      const second = await takeTicket(queue.id, 'Beto');
-      const third = await takeTicket(queue.id, 'Caro');
+      const first = await takeTicket(app, queue.id, 'Ana');
+      const second = await takeTicket(app, queue.id, 'Beto');
+      const third = await takeTicket(app, queue.id, 'Caro');
 
       expect(first.statusCode).toBe(201);
       expect(first.json()).toMatchObject({ number: 1, status: 'WAITING', position: 0 });
@@ -88,13 +62,13 @@ describe('tickets module (public)', () => {
     it('counts only the tickets that are still waiting ahead', async () => {
       const queue = await createBusinessWithQueue('Corte');
 
-      const ana = (await takeTicket(queue.id, 'Ana')).json() as TicketCreated;
-      await takeTicket(queue.id, 'Beto');
+      const ana = (await takeTicket(app, queue.id, 'Ana')).json() as TicketCreated;
+      await takeTicket(app, queue.id, 'Beto');
 
       // Ana is served, so she no longer counts towards anyone's position.
       await prisma.ticket.update({ where: { id: ana.id }, data: { status: 'SERVED' } });
 
-      const third = await takeTicket(queue.id, 'Caro');
+      const third = await takeTicket(app, queue.id, 'Caro');
 
       expect(third.json()).toMatchObject({ number: 3, position: 1 });
     });
@@ -102,7 +76,7 @@ describe('tickets module (public)', () => {
     it('trims the customer name before storing it', async () => {
       const queue = await createBusinessWithQueue('Corte');
 
-      const response = await takeTicket(queue.id, '  Ana  ');
+      const response = await takeTicket(app, queue.id, '  Ana  ');
       const stored = await prisma.ticket.findUnique({ where: { id: response.json().id } });
 
       expect(stored?.customerName).toBe('Ana');
@@ -111,7 +85,7 @@ describe('tickets module (public)', () => {
     it('returns 400 for a blank customer name', async () => {
       const queue = await createBusinessWithQueue('Corte');
 
-      const response = await takeTicket(queue.id, '   ');
+      const response = await takeTicket(app, queue.id, '   ');
 
       expect(response.statusCode).toBe(400);
     });
@@ -119,13 +93,13 @@ describe('tickets module (public)', () => {
     it('returns 400 for a customer name longer than 50 characters', async () => {
       const queue = await createBusinessWithQueue('Corte');
 
-      const response = await takeTicket(queue.id, 'a'.repeat(51));
+      const response = await takeTicket(app, queue.id, 'a'.repeat(51));
 
       expect(response.statusCode).toBe(400);
     });
 
     it('returns 404 when the queue does not exist', async () => {
-      const response = await takeTicket(MISSING_QUEUE_ID, 'Ana');
+      const response = await takeTicket(app, MISSING_QUEUE_ID, 'Ana');
 
       expect(response.statusCode).toBe(404);
     });
@@ -133,7 +107,7 @@ describe('tickets module (public)', () => {
     it('returns 409 when the queue is paused', async () => {
       const queue = await createBusinessWithQueue('Corte', true);
 
-      const response = await takeTicket(queue.id, 'Ana');
+      const response = await takeTicket(app, queue.id, 'Ana');
 
       expect(response.statusCode).toBe(409);
       expect(response.json()).toEqual({
@@ -142,7 +116,7 @@ describe('tickets module (public)', () => {
     });
 
     it('returns 404 with the shared error envelope when the queue does not exist', async () => {
-      const response = await takeTicket(MISSING_QUEUE_ID, 'Ana');
+      const response = await takeTicket(app, MISSING_QUEUE_ID, 'Ana');
 
       expect(response.statusCode).toBe(404);
       expect(response.json()).toEqual({
@@ -164,7 +138,9 @@ describe('tickets module (public)', () => {
       const queue = await createBusinessWithQueue('Corte');
 
       const responses = await Promise.all(
-        Array.from({ length: 10 }, (_value, index) => takeTicket(queue.id, `Cliente ${index}`)),
+        Array.from({ length: 10 }, (_value, index) =>
+          takeTicket(app, queue.id, `Cliente ${index}`),
+        ),
       );
 
       for (const response of responses) {
@@ -182,8 +158,8 @@ describe('tickets module (public)', () => {
   describe('GET /tickets/:id', () => {
     it('returns the number, status, queue name and position', async () => {
       const queue = await createBusinessWithQueue('Corte');
-      await takeTicket(queue.id, 'Ana');
-      const beto = (await takeTicket(queue.id, 'Beto')).json() as TicketCreated;
+      await takeTicket(app, queue.id, 'Ana');
+      const beto = (await takeTicket(app, queue.id, 'Beto')).json() as TicketCreated;
 
       const response = await app.inject({ method: 'GET', url: `/tickets/${beto.id}` });
 
@@ -198,7 +174,7 @@ describe('tickets module (public)', () => {
 
     it('returns a null position once the ticket is no longer waiting', async () => {
       const queue = await createBusinessWithQueue('Corte');
-      const ana = (await takeTicket(queue.id, 'Ana')).json() as TicketCreated;
+      const ana = (await takeTicket(app, queue.id, 'Ana')).json() as TicketCreated;
 
       await prisma.ticket.update({ where: { id: ana.id }, data: { status: 'CALLED' } });
 

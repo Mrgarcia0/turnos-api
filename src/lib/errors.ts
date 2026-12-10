@@ -12,12 +12,7 @@ export class AppError extends Error {
   readonly code: string;
   readonly details?: ErrorDetail[];
 
-  constructor(
-    code: string,
-    statusCode: number,
-    message: string,
-    details?: ErrorDetail[],
-  ) {
+  constructor(code: string, statusCode: number, message: string, details?: ErrorDetail[]) {
     super(message);
     this.name = new.target.name;
     this.code = code;

@@ -41,11 +41,7 @@ export async function registerTicketRoutes(app: FastifyInstance): Promise<void> 
     const query = listTicketsQuerySchema.parse(request.query);
     // Same 404 whether the queue is missing or owned by another business: the
     // service raises QueueNotFoundError in both cases.
-    const tickets = await listQueueTickets(
-      request.user.businessId,
-      params.queueId,
-      query.status,
-    );
+    const tickets = await listQueueTickets(request.user.businessId, params.queueId, query.status);
 
     return reply.send(tickets);
   });

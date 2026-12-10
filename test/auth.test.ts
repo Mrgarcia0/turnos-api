@@ -2,19 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
-
-const VALID_PASSWORD = 'correct-horse-battery';
-
-type JwtPayload = {
-  businessId: string;
-  iat: number;
-  exp: number;
-};
-
-function decodeJwtPayload(token: string): JwtPayload {
-  const [, payload] = token.split('.');
-  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-}
+import { VALID_PASSWORD, decodeJwtPayload, truncateTables } from './helpers.js';
 
 describe('auth module', () => {
   let app: FastifyInstance;
@@ -28,11 +16,8 @@ describe('auth module', () => {
     await prisma.$disconnect();
   });
 
-  // Start every test from an empty database.
   beforeEach(async () => {
-    await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "businesses", "queues", "tickets" RESTART IDENTITY CASCADE',
-    );
+    await truncateTables();
   });
 
   describe('POST /auth/register', () => {
@@ -77,9 +62,7 @@ describe('auth module', () => {
       const body = response.json();
       expect(body.error.code).toBe('VALIDATION_ERROR');
       // The failing field is named in the response, not buried in a log.
-      expect(body.error.details).toContainEqual(
-        expect.objectContaining({ path: 'email' }),
-      );
+      expect(body.error.details).toContainEqual(expect.objectContaining({ path: 'email' }));
     });
 
     it('returns 400 for a password that is too short', async () => {
