@@ -1,5 +1,6 @@
 import { Algorithm, hash, verify, type Options } from '@node-rs/argon2';
 import { Prisma } from '../../generated/prisma/client.js';
+import { AppError } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
 
 // Argon2id parameters recommended by OWASP: 19 MiB of memory, 2 iterations, 1 lane.
@@ -20,10 +21,9 @@ function getDummyPasswordHash(): Promise<string> {
   return dummyPasswordHash;
 }
 
-export class EmailAlreadyInUseError extends Error {
+export class EmailAlreadyInUseError extends AppError {
   constructor() {
-    super('Email is already registered');
-    this.name = 'EmailAlreadyInUseError';
+    super('EMAIL_ALREADY_IN_USE', 409, 'Email is already registered');
   }
 }
 
@@ -33,18 +33,6 @@ export function hashPassword(password: string): Promise<string> {
 
 export function verifyPassword(passwordHash: string, password: string): Promise<boolean> {
   return verify(passwordHash, password);
-}
-
-export function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-
-  if (!secret) {
-    throw new Error(
-      'JWT_SECRET is not set. Add it to your .env file before starting the app.',
-    );
-  }
-
-  return secret;
 }
 
 export type RegisterBusinessInput = {

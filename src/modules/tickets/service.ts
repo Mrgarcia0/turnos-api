@@ -1,19 +1,9 @@
 import { TicketStatus } from '../../generated/prisma/enums.js';
+import { AppError } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
+import { QueueNotFoundError, QueuePausedError } from '../queues/service.js';
 
-export class QueueNotFoundError extends Error {
-  constructor() {
-    super('Queue not found');
-    this.name = 'QueueNotFoundError';
-  }
-}
-
-export class QueuePausedError extends Error {
-  constructor() {
-    super('Queue is paused');
-    this.name = 'QueuePausedError';
-  }
-}
+export { QueueNotFoundError, QueuePausedError };
 
 export type TicketCreated = {
   id: string;
@@ -102,17 +92,15 @@ export async function getTicketById(ticketId: string): Promise<TicketView | null
   };
 }
 
-export class TicketNotFoundError extends Error {
+export class TicketNotFoundError extends AppError {
   constructor() {
-    super('Ticket not found');
-    this.name = 'TicketNotFoundError';
+    super('TICKET_NOT_FOUND', 404, 'Ticket not found');
   }
 }
 
-export class InvalidTicketStateError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'InvalidTicketStateError';
+export class InvalidTicketStateError extends AppError {
+  constructor(message = 'Only a called ticket can be completed') {
+    super('INVALID_TICKET_STATE', 409, message);
   }
 }
 

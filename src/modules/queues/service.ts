@@ -1,5 +1,20 @@
 import { TicketStatus } from '../../generated/prisma/enums.js';
+import { AppError } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
+
+// Owned by the queues module, so both queue and ticket routes reuse the same
+// pair of errors instead of redefining them.
+export class QueueNotFoundError extends AppError {
+  constructor() {
+    super('QUEUE_NOT_FOUND', 404, 'Queue not found');
+  }
+}
+
+export class QueuePausedError extends AppError {
+  constructor() {
+    super('QUEUE_PAUSED', 409, 'Queue is paused');
+  }
+}
 
 export type Queue = {
   id: string;

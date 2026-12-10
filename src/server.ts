@@ -1,6 +1,6 @@
 import { buildApp } from './app.js';
+import { env } from './config/env.js';
 
 const app = await buildApp();
-const port = Number(process.env.PORT ?? 3000);
 
-await app.listen({ port });
+await app.listen({ port: env.PORT });

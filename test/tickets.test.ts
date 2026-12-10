@@ -136,6 +136,18 @@ describe('tickets module (public)', () => {
       const response = await takeTicket(queue.id, 'Ana');
 
       expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: { code: 'QUEUE_PAUSED', message: 'Queue is paused' },
+      });
+    });
+
+    it('returns 404 with the shared error envelope when the queue does not exist', async () => {
+      const response = await takeTicket(MISSING_QUEUE_ID, 'Ana');
+
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({
+        error: { code: 'QUEUE_NOT_FOUND', message: 'Queue not found' },
+      });
     });
 
     it('returns 400 when the queue id is not a UUID', async () => {

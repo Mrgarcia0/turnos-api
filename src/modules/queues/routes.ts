@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { createQueueBodySchema, queueParamsSchema, updateQueueBodySchema } from './schemas.js';
-import { createQueue, listQueues, updateQueue } from './service.js';
+import { QueueNotFoundError, createQueue, listQueues, updateQueue } from './service.js';
 
 export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   // Every route here requires a valid token; `request.user.businessId` is the
@@ -8,13 +8,8 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   const authenticate = { preHandler: app.authenticate };
 
   app.post('/queues', authenticate, async (request, reply) => {
-    const body = createQueueBodySchema.safeParse(request.body);
-
-    if (!body.success) {
-      return reply.code(400).send({ message: 'Invalid request body', issues: body.error.issues });
-    }
-
-    const queue = await createQueue(request.user.businessId, body.data);
+    const body = createQueueBodySchema.parse(request.body);
+    const queue = await createQueue(request.user.businessId, body);
 
     return reply.code(201).send(queue);
   });
@@ -26,23 +21,13 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.patch('/queues/:id', authenticate, async (request, reply) => {
-    const params = queueParamsSchema.safeParse(request.params);
-
-    if (!params.success) {
-      return reply.code(400).send({ message: 'Invalid queue id', issues: params.error.issues });
-    }
-
-    const body = updateQueueBodySchema.safeParse(request.body);
-
-    if (!body.success) {
-      return reply.code(400).send({ message: 'Invalid request body', issues: body.error.issues });
-    }
-
-    const queue = await updateQueue(request.user.businessId, params.data.id, body.data);
+    const params = queueParamsSchema.parse(request.params);
+    const body = updateQueueBodySchema.parse(request.body);
+    const queue = await updateQueue(request.user.businessId, params.id, body);
 
     // Same response whether the queue is missing or owned by another business.
     if (!queue) {
-      return reply.code(404).send({ message: 'Queue not found' });
+      throw new QueueNotFoundError();
     }
 
     return reply.send(queue);

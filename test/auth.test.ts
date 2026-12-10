@@ -60,6 +60,9 @@ describe('auth module', () => {
       const response = await app.inject({ method: 'POST', url: '/auth/register', payload });
 
       expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: { code: 'EMAIL_ALREADY_IN_USE', message: 'Email is already registered' },
+      });
     });
 
     it('returns 400 for an invalid email', async () => {
@@ -70,6 +73,13 @@ describe('auth module', () => {
       });
 
       expect(response.statusCode).toBe(400);
+
+      const body = response.json();
+      expect(body.error.code).toBe('VALIDATION_ERROR');
+      // The failing field is named in the response, not buried in a log.
+      expect(body.error.details).toContainEqual(
+        expect.objectContaining({ path: 'email' }),
+      );
     });
 
     it('returns 400 for a password that is too short', async () => {
@@ -117,6 +127,9 @@ describe('auth module', () => {
       });
 
       expect(response.statusCode).toBe(401);
+      expect(response.json()).toEqual({
+        error: { code: 'UNAUTHORIZED', message: 'Invalid email or password' },
+      });
     });
 
     it('returns 401 for an unknown email, with the same message as a wrong password', async () => {
