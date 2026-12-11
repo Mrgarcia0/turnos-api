@@ -27,9 +27,9 @@ export const updateQueueBodySchema = z
   });
 
 export const queueParamsSchema = z.object({
-  id: z
-    .uuid()
-    .meta({ description: 'Queue id', examples: ['018f1f2e-1c3f-7c1a-9f2b-6b1d0a5c9e10'] }),
+  // No `examples` on purpose: a path param example would be prefilled in the
+  // Swagger UI, and a made-up id only leads to a confusing 404.
+  id: z.uuid().meta({ description: 'Queue id, obtained when creating it with POST /queues' }),
 });
 
 export const queueSchema = z.object({

@@ -1,7 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { DEFAULT_RATE_LIMIT, type RateLimitRule } from '../../config/rate-limit.js';
-import { errorResponseSchema } from '../../lib/error-handler.js';
+import {
+  emailAlreadyInUseResponse,
+  errorResponseSchema,
+  rateLimitedResponse,
+  unauthorizedResponse,
+  validationErrorResponse,
+} from '../../lib/error-handler.js';
 import { UnauthorizedError } from '../../lib/errors.js';
 import {
   businessProfileSchema,
@@ -10,6 +16,14 @@ import {
   registerBodySchema,
 } from './schemas.js';
 import { authenticateBusiness, findBusinessById, registerBusiness } from './service.js';
+
+// Login is the only route that answers 401 with a specific reason, so it gets
+// its own documented example instead of the shared "Unauthorized" one.
+const invalidCredentialsResponse = errorResponseSchema({
+  description: 'Invalid credentials',
+  code: 'UNAUTHORIZED',
+  message: 'Invalid email or password',
+});
 
 export async function registerAuthRoutes(
   app: FastifyInstance,
@@ -29,9 +43,9 @@ export async function registerAuthRoutes(
         tags: ['auth'],
         body: registerBodySchema,
         response: {
-          201: businessProfileSchema,
-          400: errorResponseSchema,
-          409: errorResponseSchema,
+          201: businessProfileSchema.meta({ description: 'Business registered' }),
+          400: validationErrorResponse('email', 'Invalid email address'),
+          409: emailAlreadyInUseResponse,
         },
       },
     },
@@ -54,10 +68,13 @@ export async function registerAuthRoutes(
         tags: ['auth'],
         body: loginBodySchema,
         response: {
-          200: loginResponseSchema,
-          400: errorResponseSchema,
-          401: errorResponseSchema,
-          429: errorResponseSchema,
+          200: loginResponseSchema.meta({ description: 'Logged in' }),
+          400: validationErrorResponse(
+            'password',
+            'Too small: expected string to have >=1 characters',
+          ),
+          401: invalidCredentialsResponse,
+          429: rateLimitedResponse,
         },
       },
     },
@@ -86,8 +103,8 @@ export async function registerAuthRoutes(
         tags: ['auth'],
         security: [{ bearerAuth: [] }],
         response: {
-          200: businessProfileSchema,
-          401: errorResponseSchema,
+          200: businessProfileSchema.meta({ description: 'Authenticated business profile' }),
+          401: unauthorizedResponse,
         },
       },
     },

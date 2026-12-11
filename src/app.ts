@@ -9,7 +9,9 @@ import {
   jsonSchemaTransformObject,
   serializerCompiler,
   validatorCompiler,
+  type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import { env } from './config/env.js';
 import { resolveRateLimit, type RateLimitOverride } from './config/rate-limit.js';
 import { registerErrorHandler } from './lib/error-handler.js';
@@ -22,6 +24,12 @@ import authenticatePlugin from './plugins/authenticate.js';
 // plain `tsc` run (no bundler), so importing package.json would need extra
 // compiler flags just to read one string.
 const API_VERSION = '1.0.0';
+
+// Documented shape of the health response: it exists so the 200 gets a real
+// description in the docs instead of the generic "Default Response".
+const healthResponseSchema = z.object({
+  status: z.string().meta({ description: 'Always "ok" while the service is up', examples: ['ok'] }),
+});
 
 export type BuildAppOptions = {
   // Lets the tests raise the limits (or lower them to exercise the 429) without
@@ -96,6 +104,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
             name: 'tickets',
             description: 'Take a ticket, check the queue and call or complete a ticket.',
           },
+          { name: 'system', description: 'Service status endpoints.' },
         ],
         components: {
           securitySchemes: {
@@ -117,7 +126,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
   }
 
-  app.get('/health', async () => ({ status: 'ok' }));
+  // Tagged "system" so it sits in its own group in the docs instead of the
+  // generic "default" one. The typed provider is used only so the Zod response
+  // schema below is accepted and serialized.
+  app.withTypeProvider<ZodTypeProvider>().get(
+    '/health',
+    {
+      schema: {
+        operationId: 'healthCheck',
+        summary: 'Health check',
+        description: 'Returns 200 when the API is up. Meant for uptime checks.',
+        tags: ['system'],
+        response: {
+          200: healthResponseSchema.meta({ description: 'Service is healthy' }),
+        },
+      },
+    },
+    async () => ({ status: 'ok' }),
+  );
 
   // Registered before the modules so `app.authenticate` and the jwt helpers are
   // already available to every route, with no dependency on registration order.

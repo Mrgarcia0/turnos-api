@@ -1,6 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { errorResponseSchema } from '../../lib/error-handler.js';
+import {
+  queueNotFoundResponse,
+  unauthorizedResponse,
+  validationErrorResponse,
+} from '../../lib/error-handler.js';
 import {
   createQueueBodySchema,
   queueParamsSchema,
@@ -30,9 +34,9 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
         security,
         body: createQueueBodySchema,
         response: {
-          201: queueSchema,
-          400: errorResponseSchema,
-          401: errorResponseSchema,
+          201: queueSchema.meta({ description: 'Queue created' }),
+          400: validationErrorResponse('name', 'Too small: expected string to have >=1 characters'),
+          401: unauthorizedResponse,
         },
       },
     },
@@ -54,8 +58,10 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
         tags: ['queues'],
         security,
         response: {
-          200: queueWithWaitingCountSchema.array(),
-          401: errorResponseSchema,
+          200: queueWithWaitingCountSchema.array().meta({
+            description: 'Queues with their waiting counts',
+          }),
+          401: unauthorizedResponse,
         },
       },
     },
@@ -79,10 +85,13 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
         params: queueParamsSchema,
         body: updateQueueBodySchema,
         response: {
-          200: queueSchema,
-          400: errorResponseSchema,
-          401: errorResponseSchema,
-          404: errorResponseSchema,
+          200: queueSchema.meta({ description: 'Queue updated' }),
+          400: validationErrorResponse(
+            'isPaused',
+            'Invalid input: expected boolean, received string',
+          ),
+          401: unauthorizedResponse,
+          404: queueNotFoundResponse,
         },
       },
     },

@@ -15,15 +15,15 @@ export const createTicketBodySchema = z.object({
 });
 
 export const queueIdParamsSchema = z.object({
-  queueId: z
-    .uuid()
-    .meta({ description: 'Queue id', examples: ['018f1f2e-1c3f-7c1a-9f2b-6b1d0a5c9e10'] }),
+  // No `examples` on purpose (see queueParamsSchema): a prefilled id would make
+  // the user believe it is a real queue.
+  queueId: z.uuid().meta({ description: 'Queue id, obtained when creating it with POST /queues' }),
 });
 
 export const ticketIdParamsSchema = z.object({
-  id: z
-    .uuid()
-    .meta({ description: 'Ticket id', examples: ['018f1f2e-1c3f-7c1a-9f2b-6b1d0a5c9e10'] }),
+  id: z.uuid().meta({
+    description: 'Ticket id, obtained when taking a ticket with POST /queues/:queueId/tickets',
+  }),
 });
 
 export const listTicketsQuerySchema = z.object({

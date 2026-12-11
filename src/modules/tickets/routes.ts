@@ -3,7 +3,15 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { DEFAULT_RATE_LIMIT, type RateLimitRule } from '../../config/rate-limit.js';
 import { TicketStatus } from '../../generated/prisma/enums.js';
-import { errorResponseSchema } from '../../lib/error-handler.js';
+import {
+  invalidTicketStateResponse,
+  queueNotFoundResponse,
+  queuePausedResponse,
+  rateLimitedResponse,
+  ticketNotFoundResponse,
+  unauthorizedResponse,
+  validationErrorResponse,
+} from '../../lib/error-handler.js';
 import {
   createTicketBodySchema,
   listTicketsQuerySchema,
@@ -30,14 +38,15 @@ export async function registerTicketRoutes(
   const security = [{ bearerAuth: [] }];
   const authenticate = { preHandler: app.authenticate };
 
-  // Responses shared by the routes that return a full ticket.
-  const ticketDetailResponses = {
-    200: ticketDetailSchema,
-    400: errorResponseSchema,
-    401: errorResponseSchema,
-    404: errorResponseSchema,
-    409: errorResponseSchema,
-  };
+  // Responses shared by the two routes that complete a called ticket. They only
+  // differ in their 200 label, so it is passed in.
+  const completedTicketResponses = (description: string) => ({
+    200: ticketDetailSchema.meta({ description }),
+    400: validationErrorResponse('id', 'Invalid UUID'),
+    401: unauthorizedResponse,
+    404: ticketNotFoundResponse,
+    409: invalidTicketStateResponse,
+  });
 
   // Public: a customer takes a number without an account, so there is no
   // `preHandler` here on purpose. The tight limit keeps a single IP from
@@ -54,11 +63,14 @@ export async function registerTicketRoutes(
         params: queueIdParamsSchema,
         body: createTicketBodySchema,
         response: {
-          201: ticketCreatedSchema,
-          400: errorResponseSchema,
-          404: errorResponseSchema,
-          409: errorResponseSchema,
-          429: errorResponseSchema,
+          201: ticketCreatedSchema.meta({ description: 'Ticket taken' }),
+          400: validationErrorResponse(
+            'customerName',
+            'Too small: expected string to have >=1 characters',
+          ),
+          404: queueNotFoundResponse,
+          409: queuePausedResponse,
+          429: rateLimitedResponse,
         },
       },
     },
@@ -79,9 +91,9 @@ export async function registerTicketRoutes(
         tags: ['tickets'],
         params: ticketIdParamsSchema,
         response: {
-          200: ticketViewSchema,
-          400: errorResponseSchema,
-          404: errorResponseSchema,
+          200: ticketViewSchema.meta({ description: 'Ticket summary' }),
+          400: validationErrorResponse('id', 'Invalid UUID'),
+          404: ticketNotFoundResponse,
         },
       },
     },
@@ -105,10 +117,13 @@ export async function registerTicketRoutes(
         params: queueIdParamsSchema,
         querystring: listTicketsQuerySchema,
         response: {
-          200: ticketDetailSchema.array(),
-          400: errorResponseSchema,
-          401: errorResponseSchema,
-          404: errorResponseSchema,
+          200: ticketDetailSchema.array().meta({ description: 'Queue tickets, oldest first' }),
+          400: validationErrorResponse(
+            'status',
+            'Invalid option: expected one of "WAITING"|"CALLED"|"SERVED"|"ABSENT"',
+          ),
+          401: unauthorizedResponse,
+          404: queueNotFoundResponse,
         },
       },
     },
@@ -137,11 +152,11 @@ export async function registerTicketRoutes(
         security,
         params: queueIdParamsSchema,
         response: {
-          200: ticketDetailSchema,
+          200: ticketDetailSchema.meta({ description: 'Called ticket' }),
           204: z.undefined().meta({ description: 'Nobody is waiting' }),
-          400: errorResponseSchema,
-          401: errorResponseSchema,
-          404: errorResponseSchema,
+          400: validationErrorResponse('queueId', 'Invalid UUID'),
+          401: unauthorizedResponse,
+          404: queueNotFoundResponse,
         },
       },
     },
@@ -168,7 +183,7 @@ export async function registerTicketRoutes(
         tags: ['tickets'],
         security,
         params: ticketIdParamsSchema,
-        response: ticketDetailResponses,
+        response: completedTicketResponses('Ticket marked as served'),
       },
     },
     async (request, reply) => {
@@ -193,7 +208,7 @@ export async function registerTicketRoutes(
         tags: ['tickets'],
         security,
         params: ticketIdParamsSchema,
-        response: ticketDetailResponses,
+        response: completedTicketResponses('Ticket marked as absent'),
       },
     },
     async (request, reply) => {
