@@ -86,7 +86,7 @@ A business owns many queues; a queue issues tickets numbered from 1. `number` is
 
 **TypeScript 6 and 7 side by side.** TypeScript 7 compiles the project through its native `tsc` (aliased as `@typescript/native`). `typescript-eslint` still reads code through the TypeScript compiler API, which TS 7.0 does not ship yet, so the `typescript` name is aliased to `@typescript/typescript6`. The alias is documented in `package.json` and can be dropped once TypeScript 7.1 ships the API.
 
-**`effect` override.** `@prisma/config` pins `effect@3.20.0`, which is affected by a ReDoS advisory (`GHSA-7589-6fvf-x4pw`, fixed in `>3.22.0`). The `overrides` block forces `effect@3.22.6` until Prisma depends on a patched version.
+**`effect` override.** `@prisma/config` pins `effect@3.20.0`, which is affected by a ReDoS advisory (`GHSA-7589-6fvf-x4pw`, fixed in `>3.22.0`). The `overrides` block forces `effect@3.22.6`; it can be removed once Prisma depends on a version of `effect` greater than `3.22.0`.
 
 ## Getting started
 
@@ -102,9 +102,10 @@ A business owns many queues; a queue issues tickets numbered from 1. `number` is
 npm ci
 
 # 2. Create your env file and fill in the values (see the table below)
-cp .env.example .env        # PowerShell: Copy-Item .env.example .env
+cp .env.example .env           # bash
+Copy-Item .env.example .env    # PowerShell
 
-# 3. Start PostgreSQL 17
+# 3. Start PostgreSQL 17 (reads the POSTGRES_* values from the .env you just created)
 docker compose up -d db
 
 # 4. Generate the Prisma client and apply the migrations
@@ -114,6 +115,8 @@ npx prisma migrate deploy
 # 5. Run the API
 npm run dev
 ```
+
+`DATABASE_URL` must match the `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` and `POSTGRES_PORT` set in the same `.env`: `docker compose` uses those values to create the container, and the API connects to it through `DATABASE_URL`.
 
 The API listens on `http://localhost:3000` and the interactive docs are at `http://localhost:3000/docs`.
 
@@ -185,6 +188,10 @@ curl -s -X POST http://localhost:3000/queues/$QUEUE_ID/call-next \
 # 6. ...and marks the ticket as served
 curl -s -X PATCH http://localhost:3000/tickets/<ticketId>/serve \
   -H "Authorization: Bearer $TOKEN"
+
+# 7. Or, instead of serving it, marks the called ticket as absent
+curl -s -X PATCH http://localhost:3000/tickets/<ticketId>/absent \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Project structure
@@ -216,6 +223,10 @@ Each module separates concerns: `schemas.ts` declares the Zod schemas used for v
 - **Real-time updates** — WebSockets so a customer's position updates live instead of polling.
 - **Wait-time estimation** — average service time per queue to estimate how long a ticket will take.
 - **Frontend with QR** — a small app where each queue shows a QR code that opens the "take a ticket" page directly.
+
+## Related
+
+- [turnos-web](https://github.com/Mrgarcia0/turnos-web) — the frontend for this API. In development.
 
 ## License
 
