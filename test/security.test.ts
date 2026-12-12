@@ -98,5 +98,26 @@ describe('security', () => {
       expect(response.statusCode).toBe(204);
       expect(response.headers['access-control-allow-origin']).toBe('http://localhost:5173');
     });
+
+    // @fastify/cors only advertises GET, HEAD and POST unless told otherwise,
+    // which blocked PATCH /queues/:id from the frontend. The preflight must
+    // list every verb the API uses, starting with PATCH.
+    it('allows PATCH in the preflight response', async () => {
+      const response = await app.inject({
+        method: 'OPTIONS',
+        url: `/queues/${MISSING_QUEUE_ID}`,
+        headers: {
+          origin: 'http://localhost:5173',
+          'access-control-request-method': 'PATCH',
+          'access-control-request-headers': 'content-type, authorization',
+        },
+      });
+
+      expect(response.statusCode).toBe(204);
+      expect(response.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+
+      const allowedMethods = response.headers['access-control-allow-methods'] as string;
+      expect(allowedMethods).toContain('PATCH');
+    });
   });
 });

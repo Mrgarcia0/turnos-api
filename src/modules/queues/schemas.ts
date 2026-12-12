@@ -32,6 +32,12 @@ export const queueParamsSchema = z.object({
   id: z.uuid().meta({ description: 'Queue id, obtained when creating it with POST /queues' }),
 });
 
+// Same idea as queueParamsSchema, for the public route whose path uses the
+// `:queueId` name.
+export const queueIdParamsSchema = z.object({
+  queueId: z.uuid().meta({ description: 'Queue id, obtained when creating it with POST /queues' }),
+});
+
 export const queueSchema = z.object({
   id: z
     .uuid()
@@ -45,6 +51,21 @@ export const queueSchema = z.object({
 });
 
 export const queueWithWaitingCountSchema = queueSchema.extend({
+  waitingCount: z
+    .number()
+    .int()
+    .meta({ description: 'Tickets still waiting in this queue', examples: [3] }),
+});
+
+// What the public page (the one the QR points to) is allowed to show. It
+// deliberately exposes nothing private: no business id or email, no ticket
+// data. The serializer trims the response to exactly these fields.
+export const publicQueueViewSchema = z.object({
+  name: z.string().meta({ description: 'Queue name', examples: ['Corte de pelo'] }),
+  businessName: z
+    .string()
+    .meta({ description: 'Name of the business that owns the queue', examples: ['Barberia Ana'] }),
+  isPaused: z.boolean().meta({ description: 'Whether the queue is paused', examples: [false] }),
   waitingCount: z
     .number()
     .int()

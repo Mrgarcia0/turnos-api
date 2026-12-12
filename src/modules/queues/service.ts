@@ -13,6 +13,15 @@ export type QueueWithWaitingCount = Queue & {
   waitingCount: number;
 };
 
+// The trimmed view the public page gets: enough to render "now serving" and the
+// queue status, and nothing that identifies or exposes the business.
+export type PublicQueueView = {
+  name: string;
+  businessName: string;
+  isPaused: boolean;
+  waitingCount: number;
+};
+
 export type CreateQueueInput = {
   name: string;
 };
@@ -54,6 +63,32 @@ export async function listQueues(businessId: string): Promise<QueueWithWaitingCo
   });
 
   return queues.map(({ _count, ...queue }) => ({ ...queue, waitingCount: _count.tickets }));
+}
+
+// Public, unauthenticated lookup for the page the QR points to. Filters the
+// waiting count the same way listQueues does, and returns only the three
+// fields the page needs plus the business name.
+export async function getPublicQueueView(queueId: string): Promise<PublicQueueView> {
+  const queue = await prisma.queue.findUnique({
+    where: { id: queueId },
+    select: {
+      name: true,
+      isPaused: true,
+      business: { select: { name: true } },
+      _count: { select: { tickets: { where: { status: TicketStatus.WAITING } } } },
+    },
+  });
+
+  if (!queue) {
+    throw new QueueNotFoundError();
+  }
+
+  return {
+    name: queue.name,
+    businessName: queue.business.name,
+    isPaused: queue.isPaused,
+    waitingCount: queue._count.tickets,
+  };
 }
 
 export async function updateQueue(

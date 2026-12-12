@@ -1,23 +1,30 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { DEFAULT_RATE_LIMIT, type RateLimitRule } from '../../config/rate-limit.js';
 import {
   queueNotFoundResponse,
+  rateLimitedResponse,
   unauthorizedResponse,
   validationErrorResponse,
 } from '../../lib/error-handler.js';
 import {
   createQueueBodySchema,
+  publicQueueViewSchema,
+  queueIdParamsSchema,
   queueParamsSchema,
   queueSchema,
   queueWithWaitingCountSchema,
   updateQueueBodySchema,
 } from './schemas.js';
-import { createQueue, listQueues, updateQueue } from './service.js';
+import { createQueue, getPublicQueueView, listQueues, updateQueue } from './service.js';
 
-export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
+export async function registerQueueRoutes(
+  app: FastifyInstance,
+  publicQueueLimit: RateLimitRule = DEFAULT_RATE_LIMIT.publicQueue,
+): Promise<void> {
   const routes = app.withTypeProvider<ZodTypeProvider>();
 
-  // Every route here requires a valid token; `request.user.businessId` is the
+  // The routes below require a valid token; `request.user.businessId` is the
   // authenticated business, so a business can only ever touch its own queues.
   const security = [{ bearerAuth: [] }];
   const authenticate = { preHandler: app.authenticate };
@@ -99,6 +106,35 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
       // Same response whether the queue is missing or owned by another business:
       // the service raises QueueNotFoundError in both cases.
       const queue = await updateQueue(request.user.businessId, request.params.id, request.body);
+
+      return reply.send(queue);
+    },
+  );
+
+  // Public: the landing page behind the QR code. No `preHandler` on purpose —
+  // it shows just the queue name, the business name, the paused flag and how
+  // many are waiting, so a customer can watch the line without an account.
+  routes.get(
+    '/queues/:queueId/public',
+    {
+      config: { rateLimit: publicQueueLimit },
+      schema: {
+        operationId: 'getPublicQueue',
+        summary: 'Public queue status',
+        description:
+          'Public endpoint: shows a queue to the customer page the QR points to. Returns the queue and business names, whether the queue is paused, and how many are waiting — nothing else.',
+        tags: ['queues'],
+        params: queueIdParamsSchema,
+        response: {
+          200: publicQueueViewSchema.meta({ description: 'Public queue status' }),
+          400: validationErrorResponse('queueId', 'Invalid UUID'),
+          404: queueNotFoundResponse,
+          429: rateLimitedResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const queue = await getPublicQueueView(request.params.queueId);
 
       return reply.send(queue);
     },

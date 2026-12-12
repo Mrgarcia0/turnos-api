@@ -16,6 +16,7 @@ const HIGH_RATE_LIMIT: RateLimitOverride = {
   global: { max: 1_000_000 },
   createTicket: { max: 1_000_000 },
   login: { max: 1_000_000 },
+  publicQueue: { max: 1_000_000 },
 };
 
 export function buildTestApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {

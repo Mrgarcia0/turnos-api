@@ -75,8 +75,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(helmet);
 
   // Only the origins listed in CORS_ORIGIN (comma-separated) may call the API
-  // from a browser.
-  await app.register(cors, { origin: env.CORS_ORIGIN });
+  // from a browser. `methods` and `allowedHeaders` are set explicitly because
+  // the defaults (`GET, HEAD, POST` and no request headers) reject the API's
+  // real verbs: a browser preflight for PATCH /queues/:id came back without
+  // PATCH, so the request was blocked before it left the page.
+  await app.register(cors, {
+    origin: env.CORS_ORIGIN,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  });
 
   // Coarse limit for the whole API. The sensitive routes below override it with
   // a tighter, independent limit of their own.
@@ -150,7 +157,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(authenticatePlugin);
 
   await registerAuthRoutes(app, limits.login);
-  await registerQueueRoutes(app);
+  await registerQueueRoutes(app, limits.publicQueue);
   await registerTicketRoutes(app, limits.createTicket);
 
   // Registered last: it reads the document built from the routes above and

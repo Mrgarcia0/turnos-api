@@ -236,4 +236,80 @@ describe('queues module', () => {
       expect(stored?.name).toBe('Corte');
     });
   });
+
+  describe('GET /queues/:queueId/public', () => {
+    it('returns the queue status without authentication', async () => {
+      const token = await registerAndLogin(app, 'ana@mail.com');
+      const queue = await createQueue(app, token, 'Corte');
+
+      await prisma.ticket.createMany({
+        data: [
+          { queueId: queue.id, number: 1, customerName: 'Ana', status: 'WAITING' },
+          { queueId: queue.id, number: 2, customerName: 'Beto', status: 'WAITING' },
+          { queueId: queue.id, number: 3, customerName: 'Caro', status: 'SERVED' },
+        ],
+      });
+
+      // No Authorization header on purpose: this endpoint is public.
+      const response = await app.inject({ method: 'GET', url: `/queues/${queue.id}/public` });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        name: 'Corte',
+        businessName: 'Business',
+        isPaused: false,
+        waitingCount: 2,
+      });
+    });
+
+    it('exposes no private business or ticket fields', async () => {
+      const token = await registerAndLogin(app, 'ana@mail.com');
+      const queue = await createQueue(app, token, 'Corte');
+
+      const response = await app.inject({ method: 'GET', url: `/queues/${queue.id}/public` });
+      const body = response.json();
+
+      // Exactly these keys: no business id, no email, no ticket data.
+      expect(Object.keys(body).sort()).toEqual([
+        'businessName',
+        'isPaused',
+        'name',
+        'waitingCount',
+      ]);
+      expect(body.id).toBeUndefined();
+      expect(body.businessId).toBeUndefined();
+      expect(body.email).toBeUndefined();
+      expect(body.createdAt).toBeUndefined();
+    });
+
+    it('reflects the paused flag', async () => {
+      const token = await registerAndLogin(app, 'ana@mail.com');
+      const queue = await createQueue(app, token, 'Corte');
+
+      await prisma.queue.update({ where: { id: queue.id }, data: { isPaused: true } });
+
+      const response = await app.inject({ method: 'GET', url: `/queues/${queue.id}/public` });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().isPaused).toBe(true);
+    });
+
+    it('returns 404 when the queue does not exist', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/queues/${MISSING_QUEUE_ID}/public`,
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({
+        error: { code: 'QUEUE_NOT_FOUND', message: 'Queue not found' },
+      });
+    });
+
+    it('returns 400 when the queue id is not a UUID', async () => {
+      const response = await app.inject({ method: 'GET', url: '/queues/not-a-uuid/public' });
+
+      expect(response.statusCode).toBe(400);
+    });
+  });
 });
