@@ -32,12 +32,13 @@ try {
   await admin.end();
 }
 
-// prisma.config.ts reads DATABASE_URL from the environment, so we override it here
-// to point the migrations at the test database instead of the development one.
+// prisma.config.ts reads DATABASE_URL_UNPOOLED from the environment, so we
+// override it here to point the migrations at the test database instead of the
+// development one.
 console.log(`Applying migrations to "${databaseName}"...`);
 execSync('npx prisma migrate deploy', {
   stdio: 'inherit',
-  env: { ...process.env, DATABASE_URL: testDatabaseUrl },
+  env: { ...process.env, DATABASE_URL_UNPOOLED: testDatabaseUrl },
 });
 
 console.log('Test database is ready.');

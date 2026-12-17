@@ -7,6 +7,10 @@ export default defineConfig({
     path: 'prisma/migrations',
   },
   datasource: {
-    url: env('DATABASE_URL'),
+    // Every Prisma CLI command (migrate, db push, introspect) reads this file and
+    // connects with this URL. Migrations must not go through a connection pooler,
+    // so they use the direct URL: on Neon that is DATABASE_URL_UNPOOLED, the one
+    // without "-pooler". Locally both variables point at the same database.
+    url: env('DATABASE_URL_UNPOOLED'),
   },
 });

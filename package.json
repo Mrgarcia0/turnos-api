@@ -19,7 +19,7 @@
   "license": "ISC",
   "type": "module",
   "engines": {
-    "node": ">=26"
+    "node": ">=26 <27"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",

@@ -37,6 +37,9 @@ jobs:
     # refuse to touch any other database.
     env:
       DATABASE_URL: postgresql://turnos:turnos@localhost:5432/turnos?schema=public
+      # The Prisma CLI connects with the direct URL (see prisma.config.ts). This
+      # runner talks to a local PostgreSQL with no pooler, so it is the same one.
+      DATABASE_URL_UNPOOLED: postgresql://turnos:turnos@localhost:5432/turnos?schema=public
       TEST_DATABASE_URL: postgresql://turnos:turnos@localhost:5432/turnos_test?schema=public
       JWT_SECRET: ci-only-secret-not-used-anywhere-real-0123456789
       CORS_ORIGIN: http://localhost:5173
