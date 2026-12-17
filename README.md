@@ -4,6 +4,13 @@
 
 A REST API that lets small businesses run a walk-in queue — register, create queues, and call the next customer — while customers take a ticket and check their position without creating an account.
 
+## Live demo
+
+- App: <https://turnos-web-257g.onrender.com>
+- API docs: <https://turnos-api-toxt.onrender.com/docs>
+
+Hosted on Render's free plan: the API sleeps after 15 minutes of inactivity, so the first request can take up to a minute.
+
 ## The problem
 
 Small businesses (barbershops, clinics, repair shops) manage walk-in lines with paper or by shouting a name. That gives the customer no way to know how many people are ahead, and the staff no reliable record of who was served or missed. Turnos API replaces the paper list with a queue a customer can join from their phone in one call, and that the business can serve from a dashboard.
