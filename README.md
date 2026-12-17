@@ -92,7 +92,7 @@ A business owns many queues; a queue issues tickets numbered from 1. `number` is
 
 **Requirements**
 
-- Node.js 26+ and npm 11+
+- Node.js 26 and npm 11+
 - Docker (for the bundled PostgreSQL 17) or a local PostgreSQL 17 instance
 
 **Setup**
@@ -122,22 +122,105 @@ The API listens on `http://localhost:3000` and the interactive docs are at `http
 
 **Environment variables**
 
-| Variable            | Required    | Default                 | Description                                                                         |
-| ------------------- | ----------- | ----------------------- | ----------------------------------------------------------------------------------- |
-| `POSTGRES_USER`     | Yes         | —                       | PostgreSQL user, used by `docker compose`.                                          |
-| `POSTGRES_PASSWORD` | Yes         | —                       | PostgreSQL password, used by `docker compose`.                                      |
-| `POSTGRES_DB`       | Yes         | —                       | Database created by `docker compose`.                                               |
-| `POSTGRES_PORT`     | No          | `5432`                  | Host port mapped to PostgreSQL.                                                     |
-| `DATABASE_URL`      | Yes         | —                       | PostgreSQL connection string for the app and Prisma.                                |
-| `TEST_DATABASE_URL` | Yes (tests) | —                       | Separate database for the test suite; its name must end in `_test`.                 |
-| `JWT_SECRET`        | Yes         | —                       | JWT signing secret, at least 32 characters.                                         |
-| `PORT`              | No          | `3000`                  | Port the API listens on.                                                            |
-| `NODE_ENV`          | No          | `development`           | `development`, `test` or `production`.                                              |
-| `CORS_ORIGIN`       | Prod        | `http://localhost:5173` | Comma-separated browser origins. Required when `NODE_ENV=production`.               |
-| `TRUST_PROXY`       | No          | off                     | Trust `X-Forwarded-For` behind a proxy. A number of hops or an IP/CIDR; not `true`. |
-| `DOCS_ENABLED`      | No          | `true`                  | Serve the OpenAPI UI at `/docs`. Set to `false` to turn it off.                     |
+| Variable                | Required    | Default                 | Description                                                                                                                          |
+| ----------------------- | ----------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `POSTGRES_USER`         | Yes         | —                       | PostgreSQL user, used by `docker compose`.                                                                                           |
+| `POSTGRES_PASSWORD`     | Yes         | —                       | PostgreSQL password, used by `docker compose`.                                                                                       |
+| `POSTGRES_DB`           | Yes         | —                       | Database created by `docker compose`.                                                                                                |
+| `POSTGRES_PORT`         | No          | `5432`                  | Host port mapped to PostgreSQL.                                                                                                      |
+| `DATABASE_URL`          | Yes         | —                       | Connection string the API queries with. On Neon, the pooled one.                                                                     |
+| `DATABASE_URL_UNPOOLED` | Yes         | —                       | Direct connection string used by the Prisma CLI for migrations. On Neon, the one without `-pooler`. Locally, same as `DATABASE_URL`. |
+| `TEST_DATABASE_URL`     | Yes (tests) | —                       | Separate database for the test suite; its name must end in `_test`.                                                                  |
+| `JWT_SECRET`            | Yes         | —                       | JWT signing secret, at least 32 characters.                                                                                          |
+| `PORT`                  | No          | `3000`                  | Port the API listens on.                                                                                                             |
+| `NODE_ENV`              | No          | `development`           | `development`, `test` or `production`.                                                                                               |
+| `CORS_ORIGIN`           | Prod        | `http://localhost:5173` | Comma-separated browser origins. Required when `NODE_ENV=production`.                                                                |
+| `TRUST_PROXY`           | No          | off                     | Trust `X-Forwarded-For` behind a proxy. A number of hops or an IP/CIDR; not `true`.                                                  |
+| `DOCS_ENABLED`          | No          | `true`                  | Serve the OpenAPI UI at `/docs`. Set to `false` to turn it off.                                                                      |
 
 Generate a secret with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
+
+## Deployment
+
+The API is deployed on [Render](https://render.com) as a **free web service** and the
+database lives on [Neon](https://neon.com) as **free PostgreSQL**. [`render.yaml`](render.yaml)
+is a [Blueprint](https://render.com/docs/blueprint-spec): point Render at this repository,
+choose _New → Blueprint_, and the service is created with the build command, start command,
+health check and environment variables described below. The interactive docs stay enabled
+(`DOCS_ENABLED=true`) so the deployed API can be tried from the browser.
+
+**One database, two connection strings.** Neon hands out two URLs for the same database, and
+they have different jobs:
+
+| Variable                | Goes through          | Used by                                      |
+| ----------------------- | --------------------- | -------------------------------------------- |
+| `DATABASE_URL`          | PgBouncer (`-pooler`) | The API at runtime                           |
+| `DATABASE_URL_UNPOOLED` | Direct connection     | The Prisma CLI inside the build (migrations) |
+
+The API queries the pooled URL because a connection pooler recycles server connections across
+short-lived sessions, which is what a web process wants. Migrations go straight to the
+database instead: `prisma migrate deploy` needs one session it can keep open (that is how it
+takes the advisory lock that serializes concurrent migrations and how it runs multi-statement
+DDL), while PgBouncer in _transaction mode_ only guarantees a server connection for the length
+of a transaction. A migration through the pooler can leave that lock held and make the next
+deploy die on a timeout (`P1002`). Missing the direct URL fails the build with
+`Cannot resolve environment variable: DATABASE_URL_UNPOOLED`.
+
+Prisma 7 removed `datasource.directUrl`, so there is no second URL in `schema.prisma`: the
+Prisma CLI uses `datasource.url` from [`prisma.config.ts`](prisma.config.ts), which is where
+the direct URL is wired in. Both Neon strings must keep `?sslmode=require`.
+
+**Migrations run on every deploy.** Free services have no _pre-deploy command_ — that option
+only exists on paid plans — so `prisma migrate deploy` is chained at the end of the build
+command, which runs on every deploy:
+
+```bash
+npm ci --include=dev && npm run db:generate && npm run build && npx prisma migrate deploy
+```
+
+- `npm ci --include=dev` — see _devDependencies_ below.
+- `npm run db:generate` — the Prisma client is generated into `src/generated/prisma` and is
+  git-ignored, so `tsc` cannot compile `src/` until it exists.
+- `npm run build` — type-check and emit `dist/`.
+- `npx prisma migrate deploy` — applies the pending migrations. It never resets data and is
+  idempotent, so a redeploy with nothing pending is a no-op. It runs after the compile step so
+  a broken build cannot touch the database, and the service starts only once it succeeds;
+  Render keeps the previous version serving if the build fails.
+
+**Node 26.** `engines.node` in `package.json` is `>=26 <27`, and `render.yaml` also sets
+`NODE_VERSION=26`. The upper bound matters: Render resolves a range to its latest matching
+release, so an open range such as `>=26` would silently move the service to the next major
+version once it ships. `NODE_VERSION` takes precedence over `engines`, and is what actually
+pins the runtime.
+
+**The build needs devDependencies.** Render applies the environment variables of the service
+during the build too, so `NODE_ENV=production` reaches `npm ci`, which reads it as "skip
+devDependencies" — and TypeScript (the compiler), the Prisma CLI and `tsx` all live there.
+`--include=dev` installs them anyway. Without it the build fails on a missing `tsc`.
+
+**Health check and proxy.** Render polls `GET /health` (which answers `{"status":"ok"}`) until
+it returns `200` before routing traffic to a new instance. `TRUST_PROXY=1` makes Fastify read
+the client IP from `X-Forwarded-For`; Render terminates TLS in front of the service, so
+without it every request looks like it comes from the same address and the per-IP rate limits
+would throttle all users together. `'true'` is rejected by the config on purpose, because
+trusting every proxy would let a client spoof that header.
+
+**Free plan caveats.** A free web service spins down after 15 minutes without inbound traffic,
+and the next request has to wait for it to boot again — around a minute, sometimes more. The
+first request after an idle period may look like a timeout; reload it. Each workspace gets 750
+instance-hours of free service per month, which covers a single always-on service, so this API
+only consumes hours while it is awake.
+
+**Deploy steps**
+
+1. Create a Neon project and copy both connection strings (pooled and direct).
+2. In Render: _New → Blueprint_, pick this repository; Render reads `render.yaml`. Give it a
+   region close to the Neon project.
+3. Render asks for the values marked `sync: false` (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`,
+   `CORS_ORIGIN`). `JWT_SECRET` is generated by Render, not by you.
+4. Trigger the deploy. The build applies the migrations, and the service comes up when
+   `/health` answers.
+5. Set `CORS_ORIGIN` to the deployed frontend origin, e.g. `https://turnos-web.vercel.app`.
 
 ## Scripts
 
